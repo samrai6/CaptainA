@@ -1017,8 +1017,7 @@ async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     except Exception as exc:
         logging.exception("Invite link creation failed for chat %s", target_chat_id)
-        await reply_text_auto(
-            message,
+        await message.reply_text(
             "Could not create the invite link. Check that the bot has the <b>Invite Users</b> permission.\n"
             f"<code>{html.escape(str(exc)[:300])}</code>",
             parse_mode="HTML",
