@@ -983,6 +983,49 @@ async def resetfooter(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await message.reply_text("✅ Default footer restore aagide.", parse_mode=None)
 
 
+async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Create an invite link for a chat where the bot is an administrator."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user:
+        return
+    if user.id != OWNER_ID:
+        await reply_text_auto(message, "This command is for the bot owner only.")
+        return
+    if not context.args:
+        await reply_text_auto(message, "Usage: <code>/invite -1001234567890</code>", parse_mode="HTML")
+        return
+    try:
+        target_chat_id = int(context.args[0])
+    except (TypeError, ValueError):
+        await reply_text_auto(message, "Please provide a valid chat ID, e.g. <code>/invite -1001234567890</code>", parse_mode="HTML")
+        return
+    try:
+        bot_user = await context.bot.get_me()
+        member = await context.bot.get_chat_member(target_chat_id, bot_user.id)
+        if member.status not in ("administrator", "creator"):
+            await reply_text_auto(message, "The bot is not an admin in that chat. Promote it to admin first.")
+            return
+        invite = await context.bot.create_chat_invite_link(
+            chat_id=target_chat_id,
+            name="CaptainA invite",
+        )
+        await reply_text_auto(
+            message,
+            "✅ <b>Invite link created</b>\n\n"
+            f"<code>{html.escape(invite.invite_link)}</code>",
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        logging.exception("Invite link creation failed for chat %s", target_chat_id)
+        await reply_text_auto(
+            message,
+            "Could not create the invite link. Check that the bot has the <b>Invite Users</b> permission.\n"
+            f"<code>{html.escape(str(exc)[:300])}</code>",
+            parse_mode="HTML",
+        )
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message or not update.effective_user:
         return
@@ -2445,6 +2488,7 @@ def main():
     start_health_server()
     app = Application.builder().token(BOT_TOKEN).post_init(notify_owner_on_startup).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CommandHandler("adddump", adddump_command))
     app.add_handler(CommandHandler("dumps", dumps_command))
     app.add_handler(CommandHandler("removedump", removedump_command))
