@@ -990,28 +990,27 @@ async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not message or not user:
         return
     if user.id != OWNER_ID:
-        await reply_text_auto(message, "This command is for the bot owner only.")
+        await message.reply_text( "This command is for the bot owner only.")
         return
     if not context.args:
-        await reply_text_auto(message, "Usage: <code>/invite -1001234567890</code>", parse_mode="HTML")
+        await message.reply_text( "Usage: <code>/invite -1001234567890</code>", parse_mode="HTML")
         return
     try:
         target_chat_id = int(context.args[0])
     except (TypeError, ValueError):
-        await reply_text_auto(message, "Please provide a valid chat ID, e.g. <code>/invite -1001234567890</code>", parse_mode="HTML")
+        await message.reply_text( "Please provide a valid chat ID, e.g. <code>/invite -1001234567890</code>", parse_mode="HTML")
         return
     try:
         bot_user = await context.bot.get_me()
         member = await context.bot.get_chat_member(target_chat_id, bot_user.id)
         if member.status not in ("administrator", "creator"):
-            await reply_text_auto(message, "The bot is not an admin in that chat. Promote it to admin first.")
+            await message.reply_text( "The bot is not an admin in that chat. Promote it to admin first.")
             return
         invite = await context.bot.create_chat_invite_link(
             chat_id=target_chat_id,
             name="CaptainA invite",
         )
-        await reply_text_auto(
-            message,
+        await message.reply_text(
             "✅ <b>Invite link created</b>\n\n"
             f"<code>{html.escape(invite.invite_link)}</code>",
             parse_mode="HTML",
