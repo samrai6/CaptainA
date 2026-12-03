@@ -25,6 +25,8 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = 1315244338
+LIVE_FILE_SOURCE_CHANNEL_ID = -1003756851123
+LIVE_FILE_DESTINATION_CHANNEL_ID = -1006036855034
 
 
 
@@ -111,6 +113,40 @@ async def random_group_reaction(update: Update, context: ContextTypes.DEFAULT_TY
                 "REACTION FALLBACK FAILED | chat_id=%s | message_id=%s | chat_type=%s",
                 message.chat_id, message.message_id, message.chat.type, exc_info=True
             )
+
+
+async def live_file_channel_copy(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Copy files from the configured source channel without a forwarded label."""
+    message = update.channel_post
+    if not message or message.chat_id != LIVE_FILE_SOURCE_CHANNEL_ID:
+        return
+
+    media = message.document or message.video or message.audio or message.animation
+    filename = getattr(media, "file_name", None) if media else None
+    if not filename:
+        logging.info(
+            "LIVE FILE COPY SKIPPED | source=%s | message=%s | reason=no_filename",
+            LIVE_FILE_SOURCE_CHANNEL_ID, message.message_id
+        )
+        return
+
+    try:
+        copied = await context.bot.copy_message(
+            chat_id=LIVE_FILE_DESTINATION_CHANNEL_ID,
+            from_chat_id=LIVE_FILE_SOURCE_CHANNEL_ID,
+            message_id=message.message_id,
+            caption=filename,
+            parse_mode=None,
+        )
+        logging.info(
+            "LIVE FILE COPY OK | filename=%s | source_message=%s | destination_message=%s",
+            filename, message.message_id, copied.message_id
+        )
+    except Exception:
+        logging.exception(
+            "LIVE FILE COPY FAILED | source=%s | message=%s | destination=%s",
+            LIVE_FILE_SOURCE_CHANNEL_ID, message.message_id, LIVE_FILE_DESTINATION_CHANNEL_ID
+        )
 
 
 async def notify_owner_on_startup(app: Application):
@@ -1401,6 +1437,9 @@ async def handle_media_filename(update: Update, context: ContextTypes.DEFAULT_TY
     if not message:
         return
 
+    if message.chat and message.chat.type == "channel":
+        return
+
     media = message.document or message.video or message.audio or message.animation
     if not media:
         return
@@ -2515,6 +2554,7 @@ def main():
     app.add_handler(CommandHandler("setwatermark", setwatermark_command))
     app.add_handler(CommandHandler("setwatermarksize", setwatermarksize_command))
     app.add_handler(CommandHandler("setwatermarkposition", setwatermarkposition_command))
+    app.add_handler(MessageHandler(filters.ChatType.CHANNEL & (filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION), live_file_channel_copy), group=-2)
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL, delete_protection_blocked_message))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE | filters.ChatType.CHANNEL, random_group_reaction), group=1)
     app.add_handler(MessageHandler(filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION, handle_media_filename))
