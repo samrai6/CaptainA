@@ -154,6 +154,42 @@ async def live_file_channel_copy(update: Update, context: ContextTypes.DEFAULT_T
         )
 
 
+async def second_live_file_channel_copy(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Copy files arriving in the first destination channel to the second destination."""
+    message = update.channel_post
+    source_channel_id = -1003756851123
+    destination_channel_id = -1006036855034
+    if not message or message.chat_id != source_channel_id:
+        return
+
+    media = message.document or message.video or message.audio or message.animation
+    filename = getattr(media, "file_name", None) if media else None
+    if not filename:
+        logging.info(
+            "SECOND LIVE FILE COPY SKIPPED | source=%s | message=%s | reason=no_filename",
+            source_channel_id, message.message_id
+        )
+        return
+
+    try:
+        copied = await context.bot.copy_message(
+            chat_id=destination_channel_id,
+            from_chat_id=source_channel_id,
+            message_id=message.message_id,
+            caption=filename,
+            parse_mode=None,
+        )
+        logging.info(
+            "SECOND LIVE FILE COPY OK | filename=%s | source_message=%s | destination_message=%s",
+            filename, message.message_id, copied.message_id
+        )
+    except Exception:
+        logging.exception(
+            "SECOND LIVE FILE COPY FAILED | source=%s | message=%s | destination=%s",
+            source_channel_id, message.message_id, destination_channel_id
+        )
+
+
 async def configured_dump_channel_autocopy(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Copy every post from the auto-copy source to the owner's configured dump channels."""
     message = update.channel_post
@@ -2595,6 +2631,7 @@ def main():
     app.add_handler(CommandHandler("setwatermarkposition", setwatermarkposition_command))
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL, configured_dump_channel_autocopy), group=-3)
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & (filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION), live_file_channel_copy), group=-2)
+    app.add_handler(MessageHandler(filters.ChatType.CHANNEL & (filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION), second_live_file_channel_copy), group=-2)
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL, delete_protection_blocked_message))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE | filters.ChatType.CHANNEL, random_group_reaction), group=1)
     app.add_handler(MessageHandler(filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION, handle_media_filename))
