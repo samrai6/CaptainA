@@ -149,6 +149,40 @@ async def live_file_channel_copy(update: Update, context: ContextTypes.DEFAULT_T
         )
 
 
+async def configured_dump_channel_autocopy(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Copy every post from the auto-copy source to the owner's configured dump channels."""
+    message = update.channel_post
+    source_channel_id = -1004497607533
+    if not message or message.chat_id != source_channel_id:
+        return
+
+    dump_channels = get_dump_channels(OWNER_ID)
+    if not dump_channels:
+        logging.warning(
+            "AUTO DUMP COPY SKIPPED | source=%s | reason=no_owner_dump_channels_configured",
+            source_channel_id,
+        )
+        return
+
+    for channel_id in dump_channels:
+        try:
+            copied = await context.bot.copy_message(
+                chat_id=channel_id,
+                from_chat_id=source_channel_id,
+                message_id=message.message_id,
+                reply_markup=message.reply_markup,
+            )
+            logging.info(
+                "AUTO DUMP COPY OK | source=%s | source_message=%s | destination=%s | destination_message=%s",
+                source_channel_id, message.message_id, channel_id, copied.message_id,
+            )
+        except Exception:
+            logging.exception(
+                "AUTO DUMP COPY FAILED | source=%s | message=%s | destination=%s",
+                source_channel_id, message.message_id, channel_id,
+            )
+
+
 async def notify_owner_on_startup(app: Application):
     try:
         await app.bot.send_message(chat_id=OWNER_ID, text="I'm alive sir")
@@ -2554,6 +2588,7 @@ def main():
     app.add_handler(CommandHandler("setwatermark", setwatermark_command))
     app.add_handler(CommandHandler("setwatermarksize", setwatermarksize_command))
     app.add_handler(CommandHandler("setwatermarkposition", setwatermarkposition_command))
+    app.add_handler(MessageHandler(filters.ChatType.CHANNEL, configured_dump_channel_autocopy), group=-3)
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & (filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION), live_file_channel_copy), group=-2)
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL, delete_protection_blocked_message))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE | filters.ChatType.CHANNEL, random_group_reaction), group=1)
