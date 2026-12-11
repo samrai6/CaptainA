@@ -72,9 +72,6 @@ async def random_group_reaction(update: Update, context: ContextTypes.DEFAULT_TY
     if not EMOJI_MODE or not message or not message.chat:
         return
 
-    # Do not add reactions in the live-file destination channel.
-    if message.chat_id == LIVE_FILE_DESTINATION_CHANNEL_ID:
-        return
 
     # Naruto09 requires a sender for private messages, but reacts to channel
     # posts regardless of whether Telegram provides a from_user field.
