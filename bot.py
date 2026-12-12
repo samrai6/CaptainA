@@ -252,14 +252,30 @@ async def start_user_session_live_forward(app: Application):
         if not await _user_session_client.is_user_authorized():
             raise RuntimeError("SESSION_STRING is not authorized")
 
+        processed_user_session_messages = set()
+        processing_user_session_messages = set()
+
         async def handle_any_channel_media(event):
             message = event.message
             if not message:
                 return
-            if event.chat_id == USER_SESSION_DESTINATION_CHANNEL_ID:
+
+            # Only monitor the explicitly configured source channel.
+            if event.chat_id != USER_SESSION_SOURCE_CHANNEL_ID:
                 return
+
+            message_key = (event.chat_id, message.id)
+            if message_key in processed_user_session_messages or message_key in processing_user_session_messages:
+                logging.info(
+                    "USER SESSION LIVE FORWARD DUPLICATE SKIPPED | source=%s | message=%s",
+                    event.chat_id, message.id
+                )
+                return
+
             if not message.media or not (message.document or message.photo):
                 return
+
+            processing_user_session_messages.add(message_key)
 
             filename = getattr(getattr(message, "file", None), "name", None)
             if not filename and message.document:
@@ -283,6 +299,7 @@ async def start_user_session_live_forward(app: Application):
                     caption=filename,
                     force_document=bool(message.document),
                 )
+                processed_user_session_messages.add(message_key)
                 logging.info(
                     "USER SESSION LIVE FORWARD OK | source=%s | source_message=%s | destination=%s | destination_message=%s | filename=%s",
                     event.chat_id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID,
@@ -294,6 +311,7 @@ async def start_user_session_live_forward(app: Application):
                     event.chat_id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID
                 )
             finally:
+                processing_user_session_messages.discard(message_key)
                 try:
                     if os.path.isfile(local_path):
                         os.remove(local_path)
@@ -303,11 +321,11 @@ async def start_user_session_live_forward(app: Application):
 
         _user_session_client.add_event_handler(
             handle_any_channel_media,
-            events.NewMessage(incoming=True),
+            events.NewMessage(chats=USER_SESSION_SOURCE_CHANNEL_ID, incoming=True),
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | source=ALL_ACCESSIBLE_CHATS | destination=%s | sender=USER_SESSION",
-            USER_SESSION_DESTINATION_CHANNEL_ID
+            "USER SESSION LIVE FORWARD CONNECTED | source=%s | destination=%s | sender=USER_SESSION",
+            USER_SESSION_SOURCE_CHANNEL_ID, USER_SESSION_DESTINATION_CHANNEL_ID
         )
     except Exception:
         logging.exception("Could not start user-session live forward")
