@@ -233,7 +233,7 @@ async def configured_dump_channel_autocopy(update: Update, context: ContextTypes
 
 
 async def start_user_session_live_forward(app: Application):
-    """Monitor all channels visible to the user account and copy media to one destination."""
+    """Monitor all incoming private chats, groups, supergroups and channels."""
     global _user_session_client
     if not SESSION_STRING:
         logging.warning("USER SESSION LIVE FORWARD DISABLED | SESSION_STRING is missing")
@@ -254,7 +254,7 @@ async def start_user_session_live_forward(app: Application):
 
         async def handle_any_channel_media(event):
             message = event.message
-            if not message or not event.is_channel:
+            if not message:
                 return
             if event.chat_id == USER_SESSION_DESTINATION_CHANNEL_ID:
                 return
@@ -306,7 +306,7 @@ async def start_user_session_live_forward(app: Application):
             events.NewMessage(incoming=True),
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | source=ALL_ACCESSIBLE_CHANNELS | destination=%s | sender=USER_SESSION",
+            "USER SESSION LIVE FORWARD CONNECTED | source=ALL_ACCESSIBLE_CHATS | destination=%s | sender=USER_SESSION",
             USER_SESSION_DESTINATION_CHANNEL_ID
         )
     except Exception:
