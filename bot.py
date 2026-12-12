@@ -15,8 +15,8 @@ from threading import Thread
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters, Update, ReactionTypeEmoji
 from telegram.constants import ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, ContextTypes, filters
-from pyrogram import Client, filters
-from pyrogram.handlers import MessageHandler
+from pyrogram import Client, filters as pyrogram_filters
+from pyrogram.handlers import MessageHandler as PyrogramMessageHandler
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 logging.basicConfig(
@@ -330,7 +330,7 @@ async def start_user_session_live_forward(app: Application):
         if not me:
             raise RuntimeError("Pyrogram SESSION_STRING is not authorized")
         _user_session_client.add_handler(
-            MessageHandler(handle_any_channel_media, filters.incoming & filters.channel)
+            PyrogramMessageHandler(handle_any_channel_media, pyrogram_filters.incoming & pyrogram_filters.channel)
         )
         logging.info(
             "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHANNELS | destination=%s | sender=%s",
