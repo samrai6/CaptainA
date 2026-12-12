@@ -15,6 +15,8 @@ from threading import Thread
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters, Update, ReactionTypeEmoji
 from telegram.constants import ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, ContextTypes, filters
+from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 logging.basicConfig(
@@ -24,6 +26,12 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+API_ID = os.getenv("API_ID", "").strip()
+API_HASH = os.getenv("API_HASH", "").strip()
+SESSION_STRING = os.getenv("SESSION_STRING", "").strip()
+USER_SESSION_SOURCE_CHANNEL_ID = -1004225831900
+USER_SESSION_DESTINATION_CHANNEL_ID = -1005622015959
+_user_session_client = None
 OWNER_ID = 1315244338
 LIVE_FILE_SOURCE_CHANNEL_ID = -1003617308285
 LIVE_FILE_DESTINATION_CHANNEL_ID = -1003756851123
@@ -222,6 +230,95 @@ async def configured_dump_channel_autocopy(update: Update, context: ContextTypes
                 "AUTO DUMP COPY FAILED | source=%s | message=%s | destination=%s",
                 source_channel_id, message.message_id, channel_id,
             )
+
+
+async def start_user_session_live_forward(app: Application):
+    """Use the user session only to monitor the configured source; send via the bot token."""
+    global _user_session_client
+    if not SESSION_STRING:
+        logging.warning("USER SESSION LIVE FORWARD DISABLED | SESSION_STRING is missing")
+        return
+    if not API_ID or not API_HASH:
+        logging.error("USER SESSION LIVE FORWARD DISABLED | API_ID or API_HASH is missing")
+        return
+
+    try:
+        _user_session_client = TelegramClient(
+            StringSession(SESSION_STRING),
+            int(API_ID),
+            API_HASH,
+        )
+        await _user_session_client.start()
+        if not await _user_session_client.is_user_authorized():
+            raise RuntimeError("SESSION_STRING is not authorized")
+
+        async def handle_source_file(event):
+            message = event.message
+            if not message or not message.document:
+                return
+
+            filename = getattr(getattr(message, "file", None), "name", None)
+            if not filename:
+                for attribute in (message.document.attributes or []):
+                    filename = getattr(attribute, "file_name", None)
+                    if filename:
+                        break
+            if not filename:
+                logging.info(
+                    "USER SESSION LIVE FORWARD SKIPPED | source=%s | message=%s | reason=no_filename",
+                    USER_SESSION_SOURCE_CHANNEL_ID, message.id
+                )
+                return
+
+            try:
+                # The user session detects source posts. The Bot API performs the copy
+                # so the destination is sent using BOT_TOKEN, without a forwarded label.
+                copied = await app.bot.copy_message(
+                    chat_id=USER_SESSION_DESTINATION_CHANNEL_ID,
+                    from_chat_id=USER_SESSION_SOURCE_CHANNEL_ID,
+                    message_id=message.id,
+                    caption=filename,
+                    parse_mode=None,
+                )
+                logging.info(
+                    "USER SESSION LIVE FORWARD OK | filename=%s | source_message=%s | destination_message=%s",
+                    filename, message.id, copied.message_id
+                )
+            except Exception:
+                logging.exception(
+                    "USER SESSION LIVE FORWARD FAILED | source=%s | message=%s | destination=%s",
+                    USER_SESSION_SOURCE_CHANNEL_ID, message.id, USER_SESSION_DESTINATION_CHANNEL_ID
+                )
+
+        _user_session_client.add_event_handler(
+            handle_source_file,
+            events.NewMessage(chats=USER_SESSION_SOURCE_CHANNEL_ID),
+        )
+        logging.info(
+            "USER SESSION LIVE FORWARD CONNECTED | source=%s | destination=%s | destination_sender=BOT_TOKEN",
+            USER_SESSION_SOURCE_CHANNEL_ID, USER_SESSION_DESTINATION_CHANNEL_ID
+        )
+    except Exception:
+        logging.exception("Could not start user-session live forward")
+        if _user_session_client is not None:
+            try:
+                await _user_session_client.disconnect()
+            except Exception:
+                logging.exception("Failed to disconnect user session after startup error")
+            _user_session_client = None
+
+
+async def startup(app: Application):
+    await notify_owner_on_startup(app)
+    await start_user_session_live_forward(app)
+
+
+async def shutdown(app: Application):
+    global _user_session_client
+    if _user_session_client is not None:
+        await _user_session_client.disconnect()
+        _user_session_client = None
+        logging.info("User session live forward disconnected")
 
 
 async def notify_owner_on_startup(app: Application):
@@ -2598,7 +2695,7 @@ def main():
         raise RuntimeError("BOT_TOKEN environment variable is missing.")
     init_footer_db()
     start_health_server()
-    app = Application.builder().token(BOT_TOKEN).post_init(notify_owner_on_startup).build()
+    app = Application.builder().token(BOT_TOKEN).post_init(startup).post_shutdown(shutdown).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CommandHandler("adddump", adddump_command))
