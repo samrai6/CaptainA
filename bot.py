@@ -293,24 +293,13 @@ async def start_user_session_live_forward(app: Application):
                 else:
                     filename = f"file_{message.id}"
 
-            import tempfile
-            temp_dir = tempfile.mkdtemp(prefix="captaina_live_forward_")
-            local_path = os.path.join(temp_dir, os.path.basename(filename))
             try:
-                downloaded_path = await client.download_media(message, file_name=local_path)
-                if not downloaded_path:
-                    raise RuntimeError("Telegram media download returned no file")
-
-                if message.photo:
-                    sent = await client.send_photo(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
-                elif message.video:
-                    sent = await client.send_video(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
-                elif message.audio:
-                    sent = await client.send_audio(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
-                elif message.animation:
-                    sent = await client.send_animation(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
-                else:
-                    sent = await client.send_document(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
+                # Copy directly inside Telegram: no download/re-upload and no forwarded label.
+                sent = await client.copy_message(
+                    chat_id=USER_SESSION_DESTINATION_CHANNEL_ID,
+                    from_chat_id=message.chat.id,
+                    message_id=message.id,
+                )
 
                 processed_user_session_messages.add(message_key)
                 logging.info(
@@ -322,12 +311,6 @@ async def start_user_session_live_forward(app: Application):
                                   message.chat.id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID)
             finally:
                 processing_user_session_messages.discard(message_key)
-                try:
-                    if os.path.isfile(local_path):
-                        os.remove(local_path)
-                    os.rmdir(temp_dir)
-                except OSError:
-                    logging.warning("Could not clean temporary live-forward file %s", local_path)
 
         await _user_session_client.start()
         me = await _user_session_client.get_me()
