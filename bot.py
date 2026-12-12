@@ -257,9 +257,13 @@ async def start_user_session_live_forward(app: Application):
         async def handle_any_channel_media(client, message):
             if not message or not message.chat:
                 return
-            if message.chat.type != "channel" or message.chat.id == USER_SESSION_DESTINATION_CHANNEL_ID:
+            if message.chat.id == USER_SESSION_DESTINATION_CHANNEL_ID:
                 return
 
+            logging.info(
+                "USER SESSION CHANNEL UPDATE | source=%s | title=%s | message=%s",
+                message.chat.id, message.chat.title, message.id
+            )
             media = (message.document or message.video or message.audio or message.animation
                      or message.photo or message.voice or message.video_note)
             if not media:
@@ -331,6 +335,17 @@ async def start_user_session_live_forward(app: Application):
             raise RuntimeError("Pyrogram SESSION_STRING is not authorized")
         _user_session_client.add_handler(
             PyrogramMessageHandler(handle_any_channel_media, pyrogram_filters.incoming & pyrogram_filters.channel)
+        )
+
+        accessible_channels = []
+        async for dialog in _user_session_client.get_dialogs():
+            chat = dialog.chat
+            if chat and str(chat.type).lower().endswith("channel") and chat.id != USER_SESSION_DESTINATION_CHANNEL_ID:
+                accessible_channels.append((chat.id, chat.title or "Untitled"))
+        logging.info(
+            "USER SESSION ACCESSIBLE CHANNELS | count=%s | channels=%s",
+            len(accessible_channels),
+            " ; ".join(f"{title} ({chat_id})" for chat_id, title in accessible_channels) or "NONE FOUND"
         )
         logging.info(
             "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHANNELS | destination=%s | sender=%s",
