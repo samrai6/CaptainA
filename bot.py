@@ -233,7 +233,7 @@ async def configured_dump_channel_autocopy(update: Update, context: ContextTypes
 
 
 async def start_user_session_live_forward(app: Application):
-    """Use the user session only to monitor the configured source; send via the bot token."""
+    """Monitor all channels visible to the user account and copy media to one destination."""
     global _user_session_client
     if not SESSION_STRING:
         logging.warning("USER SESSION LIVE FORWARD DISABLED | SESSION_STRING is missing")
@@ -252,51 +252,62 @@ async def start_user_session_live_forward(app: Application):
         if not await _user_session_client.is_user_authorized():
             raise RuntimeError("SESSION_STRING is not authorized")
 
-        async def handle_source_file(event):
+        async def handle_any_channel_media(event):
             message = event.message
-            if not message or not message.document:
+            if not message or not event.is_channel:
+                return
+            if event.chat_id == USER_SESSION_DESTINATION_CHANNEL_ID:
+                return
+            if not message.media or not (message.document or message.photo):
                 return
 
             filename = getattr(getattr(message, "file", None), "name", None)
-            if not filename:
+            if not filename and message.document:
                 for attribute in (message.document.attributes or []):
                     filename = getattr(attribute, "file_name", None)
                     if filename:
                         break
             if not filename:
-                logging.info(
-                    "USER SESSION LIVE FORWARD SKIPPED | source=%s | message=%s | reason=no_filename",
-                    USER_SESSION_SOURCE_CHANNEL_ID, message.id
-                )
-                return
+                filename = f"photo_{message.id}.jpg" if message.photo else f"file_{message.id}"
 
+            import tempfile
+            temp_dir = tempfile.mkdtemp(prefix="captaina_live_forward_")
+            local_path = os.path.join(temp_dir, os.path.basename(filename))
             try:
-                # The user session detects source posts. The Bot API performs the copy
-                # so the destination is sent using BOT_TOKEN, without a forwarded label.
-                copied = await app.bot.copy_message(
-                    chat_id=USER_SESSION_DESTINATION_CHANNEL_ID,
-                    from_chat_id=USER_SESSION_SOURCE_CHANNEL_ID,
-                    message_id=message.id,
+                downloaded_path = await message.download_media(file=local_path)
+                if not downloaded_path:
+                    raise RuntimeError("Telegram media download returned no file")
+                sent = await _user_session_client.send_file(
+                    USER_SESSION_DESTINATION_CHANNEL_ID,
+                    downloaded_path,
                     caption=filename,
-                    parse_mode=None,
+                    force_document=bool(message.document),
                 )
                 logging.info(
-                    "USER SESSION LIVE FORWARD OK | filename=%s | source_message=%s | destination_message=%s",
-                    filename, message.id, copied.message_id
+                    "USER SESSION LIVE FORWARD OK | source=%s | source_message=%s | destination=%s | destination_message=%s | filename=%s",
+                    event.chat_id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID,
+                    getattr(sent, "id", None), filename
                 )
             except Exception:
                 logging.exception(
                     "USER SESSION LIVE FORWARD FAILED | source=%s | message=%s | destination=%s",
-                    USER_SESSION_SOURCE_CHANNEL_ID, message.id, USER_SESSION_DESTINATION_CHANNEL_ID
+                    event.chat_id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID
                 )
+            finally:
+                try:
+                    if os.path.isfile(local_path):
+                        os.remove(local_path)
+                    os.rmdir(temp_dir)
+                except OSError:
+                    logging.warning("Could not clean temporary live-forward file %s", local_path)
 
         _user_session_client.add_event_handler(
-            handle_source_file,
-            events.NewMessage(chats=USER_SESSION_SOURCE_CHANNEL_ID),
+            handle_any_channel_media,
+            events.NewMessage(incoming=True),
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | source=%s | destination=%s | destination_sender=BOT_TOKEN",
-            USER_SESSION_SOURCE_CHANNEL_ID, USER_SESSION_DESTINATION_CHANNEL_ID
+            "USER SESSION LIVE FORWARD CONNECTED | source=ALL_ACCESSIBLE_CHANNELS | destination=%s | sender=USER_SESSION",
+            USER_SESSION_DESTINATION_CHANNEL_ID
         )
     except Exception:
         logging.exception("Could not start user-session live forward")
