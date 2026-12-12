@@ -15,8 +15,8 @@ from threading import Thread
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyParameters, Update, ReactionTypeEmoji
 from telegram.constants import ParseMode
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, MessageHandler, ContextTypes, filters
-from telethon import TelegramClient, events
-from telethon.sessions import StringSession
+from pyrogram import Client, filters
+from pyrogram.handlers import MessageHandler
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 logging.basicConfig(
@@ -233,7 +233,7 @@ async def configured_dump_channel_autocopy(update: Update, context: ContextTypes
 
 
 async def start_user_session_live_forward(app: Application):
-    """Monitor all incoming private chats, groups, supergroups and channels."""
+    """Monitor incoming media in every channel accessible to the Pyrogram user account."""
     global _user_session_client
     if not SESSION_STRING:
         logging.warning("USER SESSION LIVE FORWARD DISABLED | SESSION_STRING is missing")
@@ -243,73 +243,79 @@ async def start_user_session_live_forward(app: Application):
         return
 
     try:
-        _user_session_client = TelegramClient(
-            StringSession(SESSION_STRING),
-            int(API_ID),
-            API_HASH,
+        _user_session_client = Client(
+            name="captaina_user_session",
+            api_id=int(API_ID),
+            api_hash=API_HASH,
+            session_string=SESSION_STRING,
+            in_memory=True,
+            no_updates=False,
         )
-        await _user_session_client.start()
-        if not await _user_session_client.is_user_authorized():
-            raise RuntimeError("SESSION_STRING is not authorized")
-
         processed_user_session_messages = set()
         processing_user_session_messages = set()
 
-        async def handle_any_channel_media(event):
-            message = event.message
-            if not message:
+        async def handle_any_channel_media(client, message):
+            if not message or not message.chat:
+                return
+            if message.chat.type != "channel" or message.chat.id == USER_SESSION_DESTINATION_CHANNEL_ID:
                 return
 
-            # Only monitor the explicitly configured source channel.
-            if event.chat_id != USER_SESSION_SOURCE_CHANNEL_ID:
+            media = (message.document or message.video or message.audio or message.animation
+                     or message.photo or message.voice or message.video_note)
+            if not media:
                 return
 
-            message_key = (event.chat_id, message.id)
+            message_key = (message.chat.id, message.id)
             if message_key in processed_user_session_messages or message_key in processing_user_session_messages:
-                logging.info(
-                    "USER SESSION LIVE FORWARD DUPLICATE SKIPPED | source=%s | message=%s",
-                    event.chat_id, message.id
-                )
-                return
-
-            if not message.media or not (message.document or message.photo):
+                logging.info("USER SESSION LIVE FORWARD DUPLICATE SKIPPED | source=%s | message=%s",
+                             message.chat.id, message.id)
                 return
 
             processing_user_session_messages.add(message_key)
-
-            filename = getattr(getattr(message, "file", None), "name", None)
-            if not filename and message.document:
-                for attribute in (message.document.attributes or []):
-                    filename = getattr(attribute, "file_name", None)
-                    if filename:
-                        break
+            filename = getattr(media, "file_name", None)
             if not filename:
-                filename = f"photo_{message.id}.jpg" if message.photo else f"file_{message.id}"
+                if message.photo:
+                    filename = f"photo_{message.id}.jpg"
+                elif message.video:
+                    filename = f"video_{message.id}.mp4"
+                elif message.audio:
+                    filename = f"audio_{message.id}.mp3"
+                elif message.animation:
+                    filename = f"animation_{message.id}.mp4"
+                elif message.voice:
+                    filename = f"voice_{message.id}.ogg"
+                elif message.video_note:
+                    filename = f"video_note_{message.id}.mp4"
+                else:
+                    filename = f"file_{message.id}"
 
             import tempfile
             temp_dir = tempfile.mkdtemp(prefix="captaina_live_forward_")
             local_path = os.path.join(temp_dir, os.path.basename(filename))
             try:
-                downloaded_path = await message.download_media(file=local_path)
+                downloaded_path = await client.download_media(message, file_name=local_path)
                 if not downloaded_path:
                     raise RuntimeError("Telegram media download returned no file")
-                sent = await _user_session_client.send_file(
-                    USER_SESSION_DESTINATION_CHANNEL_ID,
-                    downloaded_path,
-                    caption=filename,
-                    force_document=bool(message.document),
-                )
+
+                if message.photo:
+                    sent = await client.send_photo(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
+                elif message.video:
+                    sent = await client.send_video(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
+                elif message.audio:
+                    sent = await client.send_audio(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
+                elif message.animation:
+                    sent = await client.send_animation(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
+                else:
+                    sent = await client.send_document(USER_SESSION_DESTINATION_CHANNEL_ID, downloaded_path, caption=filename)
+
                 processed_user_session_messages.add(message_key)
                 logging.info(
                     "USER SESSION LIVE FORWARD OK | source=%s | source_message=%s | destination=%s | destination_message=%s | filename=%s",
-                    event.chat_id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID,
-                    getattr(sent, "id", None), filename
+                    message.chat.id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID, sent.id, filename
                 )
             except Exception:
-                logging.exception(
-                    "USER SESSION LIVE FORWARD FAILED | source=%s | message=%s | destination=%s",
-                    event.chat_id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID
-                )
+                logging.exception("USER SESSION LIVE FORWARD FAILED | source=%s | message=%s | destination=%s",
+                                  message.chat.id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID)
             finally:
                 processing_user_session_messages.discard(message_key)
                 try:
@@ -319,23 +325,25 @@ async def start_user_session_live_forward(app: Application):
                 except OSError:
                     logging.warning("Could not clean temporary live-forward file %s", local_path)
 
-        _user_session_client.add_event_handler(
-            handle_any_channel_media,
-            events.NewMessage(chats=USER_SESSION_SOURCE_CHANNEL_ID, incoming=True),
+        await _user_session_client.start()
+        me = await _user_session_client.get_me()
+        if not me:
+            raise RuntimeError("Pyrogram SESSION_STRING is not authorized")
+        _user_session_client.add_handler(
+            MessageHandler(handle_any_channel_media, filters.incoming & filters.channel)
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | source=%s | destination=%s | sender=USER_SESSION",
-            USER_SESSION_SOURCE_CHANNEL_ID, USER_SESSION_DESTINATION_CHANNEL_ID
+            "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHANNELS | destination=%s | sender=%s",
+            USER_SESSION_DESTINATION_CHANNEL_ID, me.id
         )
     except Exception:
         logging.exception("Could not start user-session live forward")
         if _user_session_client is not None:
             try:
-                await _user_session_client.disconnect()
+                await _user_session_client.stop()
             except Exception:
-                logging.exception("Failed to disconnect user session after startup error")
+                logging.exception("Failed to stop user session after startup error")
             _user_session_client = None
-
 
 async def startup(app: Application):
     await notify_owner_on_startup(app)
@@ -345,7 +353,7 @@ async def startup(app: Application):
 async def shutdown(app: Application):
     global _user_session_client
     if _user_session_client is not None:
-        await _user_session_client.disconnect()
+        await _user_session_client.stop()
         _user_session_client = None
         logging.info("User session live forward disconnected")
 
