@@ -2698,8 +2698,8 @@ async def delete_protection_blocked_message(update: Update, context: ContextType
     # NFKC, so translate the characters used by the notice explicitly.
     small_caps = str.maketrans({
         "ʀ": "r", "ᴇ": "e", "ᴘ": "p", "ᴏ": "o", "ᴛ": "t",
-        "ꜱ": "s", "ʙ": "b", "ʏ": "y", "ʟ": "l", "ᴄ": "c",
-        "ᴋ": "k", "ᴀ": "a", "ʜ": "h", "ᴜ": "u", "ɴ": "n",
+        "ꜱ": "s", "ʙ": "b", "ʏ": "y", "ʟ": "l", "ᴄ": "c", "ᴅ": "d",
+        "ғ": "f", "ᴋ": "k", "ᴀ": "a", "ʜ": "h", "ᴜ": "u", "ɴ": "n",
     })
     normalized = raw_text.translate(small_caps).casefold()
     normalized = re.sub(r"[^a-z0-9]+", "", normalized)
