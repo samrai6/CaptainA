@@ -75,9 +75,33 @@ REACTIONS = [
 EMOJI_MODE = True
 
 
+def is_proprotection_blocked_notice(message):
+    """Identify only ProProtectionBot's 24-hour blocked-report notice."""
+    if not message:
+        return False
+    raw_text = message.text or message.caption or ""
+    if not raw_text:
+        return False
+    small_caps = str.maketrans({
+        "ʀ": "r", "ᴇ": "e", "ᴘ": "p", "ᴏ": "o", "ᴛ": "t",
+        "ꜱ": "s", "ʙ": "b", "ʏ": "y", "ʟ": "l", "ᴄ": "c", "ᴅ": "d",
+        "ғ": "f", "ᴋ": "k", "ᴀ": "a", "ʜ": "h", "ᴜ": "u", "ɴ": "n",
+    })
+    normalized = raw_text.translate(small_caps).casefold()
+    normalized = re.sub(r"[^a-z0-9]+", "", normalized)
+    return (
+        "reportsblockedbyproprotectionbot" in normalized
+        and "channelprotectedforthelast24hours" in normalized
+    )
+
+
 async def random_group_reaction(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     if not EMOJI_MODE or not message or not message.chat:
+        return
+
+    # This notice is deleted by the protection handler; never react to it.
+    if is_proprotection_blocked_notice(message):
         return
 
     # Do not add reactions in the live-file source channel.
@@ -2694,21 +2718,7 @@ async def delete_protection_blocked_message(update: Update, context: ContextType
     if not raw_text:
         return
 
-    # Telegram stylized small-cap characters are not reliably normalized by
-    # NFKC, so translate the characters used by the notice explicitly.
-    small_caps = str.maketrans({
-        "ʀ": "r", "ᴇ": "e", "ᴘ": "p", "ᴏ": "o", "ᴛ": "t",
-        "ꜱ": "s", "ʙ": "b", "ʏ": "y", "ʟ": "l", "ᴄ": "c", "ᴅ": "d",
-        "ғ": "f", "ᴋ": "k", "ᴀ": "a", "ʜ": "h", "ᴜ": "u", "ɴ": "n",
-    })
-    normalized = raw_text.translate(small_caps).casefold()
-    normalized = re.sub(r"[^a-z0-9]+", "", normalized)
-
-    # Require both distinctive parts so unrelated messages are never removed.
-    if (
-        "reportsblockedbyproprotectionbot" not in normalized
-        or "channelprotectedforthelast24hours" not in normalized
-    ):
+    if not is_proprotection_blocked_notice(message):
         return
 
     try:
