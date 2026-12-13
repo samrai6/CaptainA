@@ -229,6 +229,14 @@ async def configured_dump_channel_autocopy(update: Update, context: ContextTypes
     if not message or message.chat_id != source_channel_id:
         return
 
+    # Never copy ProProtectionBot's blocked-report notice into dump channels.
+    if is_proprotection_blocked_notice(message):
+        logging.info(
+            "AUTO DUMP COPY SKIPPED | source=%s | message=%s | reason=protection_notice",
+            source_channel_id, message.message_id,
+        )
+        return
+
     dump_channels = get_dump_channels(OWNER_ID)
     if not dump_channels:
         logging.warning(
