@@ -2681,29 +2681,46 @@ async def setupdatesbutton(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def delete_protection_blocked_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Delete only ProProtectionBot blocked-report notices posted in channels."""
+    """Delete only ProProtectionBot 24-hour blocked-report notices."""
     message = update.effective_message
-    if not message or message.chat.type != "channel":
+    if not message or not message.chat:
         return
 
-    message_text = message.text or message.caption or ""
-    # Match the distinctive bot name and report-blocked wording. The leading
-    # shield/count and the 24-hour status line may vary between notices.
-    if not (
-        "@ProProtectionBot" in message_text
-        and "Rᴇᴘᴏʀᴛs" in message_text
-        and "Bʟᴏ" in message_text
+    # ProProtectionBot may post in a channel, group, or supergroup.
+    if message.chat.type not in ("channel", "group", "supergroup"):
+        return
+
+    raw_text = message.text or message.caption or ""
+    if not raw_text:
+        return
+
+    # Telegram stylized small-cap characters are not reliably normalized by
+    # NFKC, so translate the characters used by the notice explicitly.
+    small_caps = str.maketrans({
+        "ʀ": "r", "ᴇ": "e", "ᴘ": "p", "ᴏ": "o", "ᴛ": "t",
+        "ꜱ": "s", "ʙ": "b", "ʏ": "y", "ʟ": "l", "ᴄ": "c",
+        "ᴋ": "k", "ᴀ": "a", "ʜ": "h", "ᴜ": "u", "ɴ": "n",
+    })
+    normalized = raw_text.translate(small_caps).casefold()
+    normalized = re.sub(r"[^a-z0-9]+", "", normalized)
+
+    # Require both distinctive parts so unrelated messages are never removed.
+    if (
+        "reportsblockedbyproprotectionbot" not in normalized
+        or "channelprotectedforthelast24hours" not in normalized
     ):
         return
 
     try:
         await message.delete()
-        logging.info("Deleted ProProtectionBot blocked-report notice from channel %s", message.chat.id)
+        logging.info(
+            "PROTECTION NOTICE DELETED | chat_id=%s | message_id=%s | chat_type=%s",
+            message.chat_id, message.message_id, message.chat.type,
+        )
     except Exception:
-        logging.warning(
-            "Could not delete ProProtectionBot blocked-report notice from channel %s",
-            message.chat.id,
-            exc_info=True,
+        logging.exception(
+            "PROTECTION NOTICE DELETE FAILED | chat_id=%s | message_id=%s | chat_type=%s",
+            message.chat_id, message.message_id, message.chat.type,
         )
 
 
@@ -2764,7 +2781,7 @@ def main():
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL, configured_dump_channel_autocopy), group=-3)
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & (filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION), live_file_channel_copy), group=-2)
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & (filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION), second_live_file_channel_copy), group=-2)
-    app.add_handler(MessageHandler(filters.ChatType.CHANNEL, delete_protection_blocked_message))
+    app.add_handler(MessageHandler(filters.ChatType.CHANNEL | filters.ChatType.GROUPS, delete_protection_blocked_message))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE | filters.ChatType.CHANNEL, random_group_reaction), group=1)
     app.add_handler(MessageHandler(filters.Document.ALL | filters.VIDEO | filters.AUDIO | filters.ANIMATION, handle_media_filename))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
