@@ -288,6 +288,25 @@ async def start_user_session_live_forward(app: Application):
                 "USER SESSION CHANNEL UPDATE | source=%s | title=%s | message=%s",
                 message.chat.id, message.chat.title, message.id
             )
+
+            # Delete only the exact ProProtectionBot 24-hour blocked-report notice.
+            if is_proprotection_blocked_notice(message):
+                try:
+                    await client.delete_messages(
+                        chat_id=message.chat.id,
+                        message_ids=message.id,
+                    )
+                    logging.info(
+                        "PROTECTION NOTICE DELETED BY USER SESSION | chat_id=%s | message_id=%s",
+                        message.chat.id, message.id,
+                    )
+                except Exception as exc:
+                    logging.exception(
+                        "PROTECTION NOTICE USER SESSION DELETE FAILED | chat_id=%s | message_id=%s | error=%s",
+                        message.chat.id, message.id, exc,
+                    )
+                return
+
             media = (message.document or message.video or message.audio or message.animation
                      or message.photo or message.voice or message.video_note)
             if not media:
