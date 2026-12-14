@@ -370,11 +370,7 @@ async def start_user_session_live_forward(app: Application):
         _user_session_client.add_handler(
             PyrogramMessageHandler(
                 handle_any_chat_media,
-                pyrogram_filters.incoming & (
-                    pyrogram_filters.private
-                    | pyrogram_filters.group
-                    | pyrogram_filters.channel
-                ),
+                pyrogram_filters.incoming,
             )
         )
 
