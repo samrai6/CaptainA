@@ -373,7 +373,6 @@ async def start_user_session_live_forward(app: Application):
                 pyrogram_filters.incoming & (
                     pyrogram_filters.private
                     | pyrogram_filters.group
-                    | pyrogram_filters.supergroup
                     | pyrogram_filters.channel
                 ),
             )
