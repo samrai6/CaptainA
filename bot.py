@@ -265,7 +265,7 @@ async def configured_dump_channel_autocopy(update: Update, context: ContextTypes
 
 
 async def start_user_session_live_forward(app: Application):
-    """Monitor incoming media in every channel accessible to the Pyrogram user account."""
+    """Monitor incoming media in private bot chats, groups, supergroups, and channels accessible to the user account."""
     global _user_session_client
     if not SESSION_STRING:
         logging.warning("USER SESSION LIVE FORWARD DISABLED | SESSION_STRING is missing")
@@ -286,15 +286,15 @@ async def start_user_session_live_forward(app: Application):
         processed_user_session_messages = set()
         processing_user_session_messages = set()
 
-        async def handle_any_channel_media(client, message):
+        async def handle_any_chat_media(client, message):
             if not message or not message.chat:
                 return
             if message.chat.id == USER_SESSION_DESTINATION_CHANNEL_ID:
                 return
 
             logging.info(
-                "USER SESSION CHANNEL UPDATE | source=%s | title=%s | message=%s",
-                message.chat.id, message.chat.title, message.id
+                "USER SESSION CHAT UPDATE | source=%s | title=%s | message=%s | chat_type=%s",
+                message.chat.id, message.chat.title, message.id, message.chat.type
             )
 
             # Delete only the exact ProProtectionBot 24-hour blocked-report notice.
@@ -368,21 +368,29 @@ async def start_user_session_live_forward(app: Application):
         if not me:
             raise RuntimeError("Pyrogram SESSION_STRING is not authorized")
         _user_session_client.add_handler(
-            PyrogramMessageHandler(handle_any_channel_media, pyrogram_filters.incoming & pyrogram_filters.channel)
+            PyrogramMessageHandler(
+                handle_any_chat_media,
+                pyrogram_filters.incoming & (
+                    pyrogram_filters.private
+                    | pyrogram_filters.group
+                    | pyrogram_filters.supergroup
+                    | pyrogram_filters.channel
+                ),
+            )
         )
 
         accessible_channels = []
         async for dialog in _user_session_client.get_dialogs():
             chat = dialog.chat
-            if chat and str(chat.type).lower().endswith("channel") and chat.id != USER_SESSION_DESTINATION_CHANNEL_ID:
-                accessible_channels.append((chat.id, chat.title or "Untitled"))
+            if chat and chat.id != USER_SESSION_DESTINATION_CHANNEL_ID:
+                accessible_channels.append((chat.id, chat.title or getattr(chat, "first_name", None) or "Private chat", str(chat.type)))
         logging.info(
-            "USER SESSION ACCESSIBLE CHANNELS | count=%s | channels=%s",
+            "USER SESSION ACCESSIBLE CHATS | count=%s | chats=%s",
             len(accessible_channels),
-            " ; ".join(f"{title} ({chat_id})" for chat_id, title in accessible_channels) or "NONE FOUND"
+            " ; ".join(f"{title} ({chat_id}, {chat_type})" for chat_id, title, chat_type in accessible_channels) or "NONE FOUND"
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHANNELS | destination=%s | sender=%s",
+            "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHATS | destination=%s | sender=%s",
             USER_SESSION_DESTINATION_CHANNEL_ID, me.id
         )
     except Exception:
