@@ -1338,6 +1338,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ])
     dump_id = settings.get("dump_channel_id") or "Not set"
     await update.message.reply_text(
+        "Hi SKR! I'm alive sir 🤓\n\n"
         f"⚜️ SKR Photo Caption Bot\n\nCurrent Mode: {mode_label}\nDump Channel ID: {dump_id}\n\nChoose an option below.",
         reply_markup=keyboard,
         parse_mode=None,
