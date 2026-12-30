@@ -392,8 +392,8 @@ async def start_user_session_live_forward(app: Application):
             " ; ".join(f"{title} ({chat_id}, {chat_type})" for chat_id, title, chat_type in accessible_channels) or "NONE FOUND"
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | mode=MULTI_SOURCE | sources=%s | destination=%s | sender=%s",
-            sorted(USER_SESSION_SOURCE_CHANNEL_IDS), USER_SESSION_DESTINATION_CHANNEL_ID, me.id
+            "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHATS | destination=%s | sender=%s",
+            USER_SESSION_DESTINATION_CHANNEL_ID, me.id
         )
     except Exception:
         logging.exception("Could not start user-session live forward")
