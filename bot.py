@@ -293,13 +293,15 @@ async def start_user_session_live_forward(app: Application):
         async def handle_any_chat_media(client, message):
             if not message or not message.chat:
                 return
-            # This forwarding rule applies only to the requested source channel.
-            if message.chat.id != -1004348012592:
+            # Never re-forward messages already posted in the destination.
+            if message.chat.id == USER_SESSION_DESTINATION_CHANNEL_ID:
                 return
 
             logging.info(
                 "USER SESSION CHAT UPDATE | source=%s | title=%s | message=%s | chat_type=%s | document=%s | video=%s",
-                message.chat.id, message.chat.title, message.id, message.chat.type,
+                message.chat.id,
+                message.chat.title or getattr(message.chat, "first_name", None) or "Private chat",
+                message.id, message.chat.type,
                 bool(message.document), bool(message.video)
             )
 
@@ -387,7 +389,7 @@ async def start_user_session_live_forward(app: Application):
         _user_session_client.add_handler(
             PyrogramMessageHandler(
                 handle_any_chat_media,
-                pyrogram_filters.all,
+                pyrogram_filters.incoming,
             )
         )
 
