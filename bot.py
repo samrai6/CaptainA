@@ -34,7 +34,7 @@ USER_SESSION_SOURCE_CHANNEL_IDS = {
     -1003234347685,  # GET FILES
     -1003492599133,  # GET FILES
 }
-USER_SESSION_DESTINATION_CHANNEL_ID = -1005895811466
+USER_SESSION_DESTINATION_CHANNEL_ID = -1003756851123
 _user_session_client = None
 OWNER_ID = 1315244338
 LIVE_FILE_SOURCE_CHANNEL_ID = -1003617308285
@@ -318,11 +318,17 @@ async def start_user_session_live_forward(app: Application):
                     )
                 return
 
-            # Forward files/documents and videos only.
-            media = message.document or message.video
+            # Copy every media/file format; skip text-only messages.
+            media = (
+                message.document or message.video or message.photo or
+                message.audio or message.voice or message.animation or
+                message.video_note or message.sticker or message.contact or
+                message.location or message.venue or message.poll or
+                message.dice
+            )
             if not media:
                 logging.info(
-                    "USER SESSION MEDIA SKIPPED | source=%s | message=%s | reason=not_document_or_video",
+                    "USER SESSION MEDIA SKIPPED | source=%s | message=%s | reason=text_only",
                     message.chat.id, message.id
                 )
                 return
