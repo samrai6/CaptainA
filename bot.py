@@ -36,6 +36,7 @@ USER_SESSION_SOURCE_CHANNEL_IDS = {
 }
 USER_SESSION_DESTINATION_CHANNEL_ID = -1005895811466
 _user_session_client = None
+_user_session_poll_task = None
 OWNER_ID = 1315244338
 LIVE_FILE_SOURCE_CHANNEL_ID = -1003617308285
 LIVE_FILE_DESTINATION_CHANNEL_ID = -1003756851123
@@ -386,23 +387,64 @@ async def start_user_session_live_forward(app: Application):
         me = await _user_session_client.get_me()
         if not me:
             raise RuntimeError("Pyrogram SESSION_STRING is not authorized")
-        # PiRO FiLES gets its own handler without the incoming-only filter.
-        # Some channel posts may be marked outgoing by the logged-in user account.
+        # Dedicated handlers for the configured source channels. Do not apply
+        # the incoming-only filter: some channel updates may be classified differently.
         _user_session_client.add_handler(
             PyrogramMessageHandler(
                 handle_any_chat_media,
-                pyrogram_filters.chat(-1004348012592),
+                pyrogram_filters.chat(list(USER_SESSION_SOURCE_CHANNEL_IDS)),
             ),
             group=-1,
         )
-        # Keep the existing incoming-only behavior for every other accessible chat.
+        # Preserve the existing incoming-only behavior for every other chat.
         _user_session_client.add_handler(
             PyrogramMessageHandler(
                 handle_any_chat_media,
-                pyrogram_filters.incoming & ~pyrogram_filters.chat(-1004348012592),
+                pyrogram_filters.incoming & ~pyrogram_filters.chat(list(USER_SESSION_SOURCE_CHANNEL_IDS)),
             ),
             group=0,
         )
+
+        # Snapshot the latest message IDs first. Polling then catches only new
+        # posts if Telegram/Pyrogram does not deliver passive updates for a source.
+        source_last_seen = {}
+        for source_id in USER_SESSION_SOURCE_CHANNEL_IDS:
+            try:
+                async for latest in _user_session_client.get_chat_history(source_id, limit=1):
+                    source_last_seen[source_id] = latest.id
+                    break
+                source_last_seen.setdefault(source_id, 0)
+                logging.info(
+                    "USER SESSION SOURCE POLL READY | source=%s | last_seen=%s",
+                    source_id, source_last_seen[source_id]
+                )
+            except Exception:
+                logging.exception("USER SESSION SOURCE POLL INIT FAILED | source=%s", source_id)
+
+        async def poll_configured_source_channels():
+            while _user_session_client and _user_session_client.is_connected:
+                for source_id in USER_SESSION_SOURCE_CHANNEL_IDS:
+                    try:
+                        messages = []
+                        async for item in _user_session_client.get_chat_history(source_id, limit=100):
+                            if item.id > source_last_seen.get(source_id, 0):
+                                messages.append(item)
+                        for item in sorted(messages, key=lambda msg: msg.id):
+                            await handle_any_chat_media(_user_session_client, item)
+                            source_last_seen[source_id] = max(
+                                source_last_seen.get(source_id, 0), item.id
+                            )
+                        if messages:
+                            logging.info(
+                                "USER SESSION SOURCE POLL CAUGHT UP | source=%s | messages=%s | last_seen=%s",
+                                source_id, len(messages), source_last_seen[source_id]
+                            )
+                    except Exception:
+                        logging.exception("USER SESSION SOURCE POLL FAILED | source=%s", source_id)
+                await asyncio.sleep(10)
+
+        global _user_session_poll_task
+        _user_session_poll_task = asyncio.create_task(poll_configured_source_channels())
 
         accessible_channels = []
         async for dialog in _user_session_client.get_dialogs():
@@ -433,7 +475,14 @@ async def startup(app: Application):
 
 
 async def shutdown(app: Application):
-    global _user_session_client
+    global _user_session_client, _user_session_poll_task
+    if _user_session_poll_task is not None:
+        _user_session_poll_task.cancel()
+        try:
+            await _user_session_poll_task
+        except asyncio.CancelledError:
+            pass
+        _user_session_poll_task = None
     if _user_session_client is not None:
         await _user_session_client.stop()
         _user_session_client = None
