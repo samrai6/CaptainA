@@ -332,12 +332,25 @@ async def start_user_session_live_forward(app: Application):
                 message.location or message.venue or message.poll or
                 message.dice
             )
-            if not media:
+            # GET FILES channels can deliver posts through a different update
+            # shape where Pyrogram's convenience media fields are empty. Keep
+            # PiRO's strict media-only behavior, but attempt forwarding for every
+            # new post in the two explicitly configured GET FILES sources.
+            get_files_sources = {-1003234347685, -1003492599133}
+            get_files_fallback = (
+                not media and message.chat.id in get_files_sources
+            )
+            if not media and not get_files_fallback:
                 logging.info(
                     "USER SESSION MEDIA SKIPPED | source=%s | message=%s | reason=text_only",
                     message.chat.id, message.id
                 )
                 return
+            if get_files_fallback:
+                logging.info(
+                    "GET FILES FALLBACK FORWARD | source=%s | message=%s | media_field_empty=True",
+                    message.chat.id, message.id
+                )
 
             message_key = (message.chat.id, message.id)
             if message_key in processed_user_session_messages or message_key in processing_user_session_messages:
