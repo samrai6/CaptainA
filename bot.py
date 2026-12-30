@@ -386,11 +386,22 @@ async def start_user_session_live_forward(app: Application):
         me = await _user_session_client.get_me()
         if not me:
             raise RuntimeError("Pyrogram SESSION_STRING is not authorized")
+        # PiRO FiLES gets its own handler without the incoming-only filter.
+        # Some channel posts may be marked outgoing by the logged-in user account.
         _user_session_client.add_handler(
             PyrogramMessageHandler(
                 handle_any_chat_media,
-                pyrogram_filters.incoming,
-            )
+                pyrogram_filters.chat(-1004348012592),
+            ),
+            group=-1,
+        )
+        # Keep the existing incoming-only behavior for every other accessible chat.
+        _user_session_client.add_handler(
+            PyrogramMessageHandler(
+                handle_any_chat_media,
+                pyrogram_filters.incoming & ~pyrogram_filters.chat(-1004348012592),
+            ),
+            group=0,
         )
 
         accessible_channels = []
