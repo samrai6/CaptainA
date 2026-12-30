@@ -392,7 +392,7 @@ async def start_user_session_live_forward(app: Application):
             " ; ".join(f"{title} ({chat_id}, {chat_type})" for chat_id, title, chat_type in accessible_channels) or "NONE FOUND"
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHATS | destination=%s | sender=%s",
+            "USER SESSION LIVE FORWARD CONNECTED | mode=ALL_ACCESSIBLE_CHATS_V2 | destination=%s | sender=%s",
             USER_SESSION_DESTINATION_CHANNEL_ID, me.id
         )
     except Exception:
