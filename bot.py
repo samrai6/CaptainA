@@ -29,7 +29,11 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 API_ID = os.getenv("API_ID", "").strip()
 API_HASH = os.getenv("API_HASH", "").strip()
 SESSION_STRING = os.getenv("SESSION_STRING", "").strip()
-USER_SESSION_SOURCE_CHANNEL_ID = -1004348012592
+USER_SESSION_SOURCE_CHANNEL_IDS = {
+    -1004348012592,  # PiRO FiLES
+    -1003234347685,  # GET FILES
+    -1003492599133,  # GET FILES
+}
 USER_SESSION_DESTINATION_CHANNEL_ID = -1003756851123
 _user_session_client = None
 OWNER_ID = 1315244338
@@ -289,13 +293,14 @@ async def start_user_session_live_forward(app: Application):
         async def handle_any_chat_media(client, message):
             if not message or not message.chat:
                 return
-            # This User Session route handles only the configured source channel.
-            if message.chat.id != USER_SESSION_SOURCE_CHANNEL_ID:
+            # Accept media from every explicitly configured User Session source.
+            if message.chat.id not in USER_SESSION_SOURCE_CHANNEL_IDS:
                 return
 
             logging.info(
-                "USER SESSION CHAT UPDATE | source=%s | title=%s | message=%s | chat_type=%s",
-                message.chat.id, message.chat.title, message.id, message.chat.type
+                "USER SESSION CHAT UPDATE | source=%s | title=%s | message=%s | chat_type=%s | document=%s | video=%s",
+                message.chat.id, message.chat.title, message.id, message.chat.type,
+                bool(message.document), bool(message.video)
             )
 
             # Delete only the exact ProProtectionBot 24-hour blocked-report notice.
@@ -319,6 +324,10 @@ async def start_user_session_live_forward(app: Application):
             # Forward files/documents and videos only.
             media = message.document or message.video
             if not media:
+                logging.info(
+                    "USER SESSION MEDIA SKIPPED | source=%s | message=%s | reason=not_document_or_video",
+                    message.chat.id, message.id
+                )
                 return
 
             message_key = (message.chat.id, message.id)
@@ -386,8 +395,8 @@ async def start_user_session_live_forward(app: Application):
             " ; ".join(f"{title} ({chat_id}, {chat_type})" for chat_id, title, chat_type in accessible_channels) or "NONE FOUND"
         )
         logging.info(
-            "USER SESSION LIVE FORWARD CONNECTED | mode=SOURCE_FILTERED | source=%s | destination=%s | sender=%s",
-            USER_SESSION_SOURCE_CHANNEL_ID, USER_SESSION_DESTINATION_CHANNEL_ID, me.id
+            "USER SESSION LIVE FORWARD CONNECTED | mode=MULTI_SOURCE | sources=%s | destination=%s | sender=%s",
+            sorted(USER_SESSION_SOURCE_CHANNEL_IDS), USER_SESSION_DESTINATION_CHANNEL_ID, me.id
         )
     except Exception:
         logging.exception("Could not start user-session live forward")
