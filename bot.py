@@ -293,7 +293,10 @@ async def start_user_session_live_forward(app: Application):
         async def handle_any_chat_media(client, message):
             if not message or not message.chat:
                 return
-            # Monitor incoming media from every chat accessible to the User Session.
+            # This forwarding rule applies only to the requested source channel.
+            if message.chat.id != -1004348012592:
+                return
+
             logging.info(
                 "USER SESSION CHAT UPDATE | source=%s | title=%s | message=%s | chat_type=%s | document=%s | video=%s",
                 message.chat.id, message.chat.title, message.id, message.chat.type,
@@ -358,17 +361,18 @@ async def start_user_session_live_forward(app: Application):
                     filename = f"file_{message.id}"
 
             try:
-                # Copy directly inside Telegram: no download/re-upload and no forwarded label.
-                sent = await client.copy_message(
+                # Forward the original Telegram message; preserve its forwarded attribution.
+                sent = await client.forward_messages(
                     chat_id=USER_SESSION_DESTINATION_CHANNEL_ID,
                     from_chat_id=message.chat.id,
-                    message_id=message.id,
+                    message_ids=message.id,
                 )
+                sent_message = sent[0] if isinstance(sent, list) else sent
 
                 processed_user_session_messages.add(message_key)
                 logging.info(
                     "USER SESSION LIVE FORWARD OK | source=%s | source_message=%s | destination=%s | destination_message=%s | filename=%s",
-                    message.chat.id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID, sent.id, filename
+                    message.chat.id, message.id, USER_SESSION_DESTINATION_CHANNEL_ID, sent_message.id, filename
                 )
             except Exception:
                 logging.exception("USER SESSION LIVE FORWARD FAILED | source=%s | message=%s | destination=%s",
