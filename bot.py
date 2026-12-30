@@ -34,7 +34,7 @@ USER_SESSION_SOURCE_CHANNEL_IDS = {
     -1003234347685,  # GET FILES
     -1003492599133,  # GET FILES
 }
-USER_SESSION_DESTINATION_CHANNEL_ID = -1003756851123
+USER_SESSION_DESTINATION_CHANNEL_ID = -1005895811466
 _user_session_client = None
 OWNER_ID = 1315244338
 LIVE_FILE_SOURCE_CHANNEL_ID = -1003617308285
@@ -293,10 +293,7 @@ async def start_user_session_live_forward(app: Application):
         async def handle_any_chat_media(client, message):
             if not message or not message.chat:
                 return
-            # Accept media from every explicitly configured User Session source.
-            if message.chat.id not in USER_SESSION_SOURCE_CHANNEL_IDS:
-                return
-
+            # Monitor incoming media from every chat accessible to the User Session.
             logging.info(
                 "USER SESSION CHAT UPDATE | source=%s | title=%s | message=%s | chat_type=%s | document=%s | video=%s",
                 message.chat.id, message.chat.title, message.id, message.chat.type,
@@ -304,7 +301,7 @@ async def start_user_session_live_forward(app: Application):
             )
 
             # Delete only the exact ProProtectionBot 24-hour blocked-report notice.
-            if is_proprotection_blocked_notice(message):
+            if message.chat.id in USER_SESSION_SOURCE_CHANNEL_IDS and is_proprotection_blocked_notice(message):
                 try:
                     await client.delete_messages(
                         chat_id=message.chat.id,
