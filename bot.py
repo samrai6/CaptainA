@@ -321,7 +321,7 @@ async def start_user_session_live_forward(app: Application):
                     )
                 return
 
-            # Copy every media/file format; skip text-only messages.
+            # Forward every supported media/file format; skip text-only messages.
             media = (
                 message.document or message.video or message.photo or
                 message.audio or message.voice or message.animation or
@@ -387,7 +387,7 @@ async def start_user_session_live_forward(app: Application):
         _user_session_client.add_handler(
             PyrogramMessageHandler(
                 handle_any_chat_media,
-                pyrogram_filters.incoming,
+                pyrogram_filters.all,
             )
         )
 
